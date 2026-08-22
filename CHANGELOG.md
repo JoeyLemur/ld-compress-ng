@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.1 - 2026-08-21
+
+- Fixed compiler warnings in optional accelerator paths when a backend is
+  disabled. No behavior changes.
+
 ## 1.3.0 - 2026-08-21
 
 - Added `compress --progress`, with input progress, throughput, elapsed time,
