@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.3.0 - 2026-08-21
+
+- Added `compress --progress`, with input progress, throughput, elapsed time,
+  ETA, and a clear finalization state for long-running compression jobs.
+- Compression summaries now include the compressed-size percentage.
+- Default compression output is now `capture.ldf` for every backend. The
+  accelerated backends still write native FLAC and the CPU backend still writes
+  Ogg FLAC by default; scripts expecting an automatic `capture.flac.ldf`
+  output should use `capture.ldf` instead.
+- Improved Metal, Vulkan, and OpenCL speed-profile analysis while preserving
+  selected encoding decisions and output sizes, and optimized the portable MD5
+  implementation used by non-Apple builds.
+- Expanded CLI, hash, and accelerator regression coverage, including explicit
+  benchmark progress-callback initialization.
+
 ## 1.2.1 - 2026-07-18 — "Wait, I'm supposed to test this?"
 
 This release makes normal compression and recovery work safer, clearer, and
