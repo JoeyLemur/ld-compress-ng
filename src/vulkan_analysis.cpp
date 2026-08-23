@@ -1762,8 +1762,16 @@ public:
             .pSignalSemaphores = nullptr,
         };
         require_vk(vkQueueSubmit(queue_, 1, &submit_info, fence_), "vkQueueSubmit");
-        require_vk(vkWaitForFences(device_, 1, &fence_, VK_TRUE, kFenceTimeoutNs),
-            "vkWaitForFences");
+        submission_pending_ = true;
+        const VkResult wait_result =
+            vkWaitForFences(device_, 1, &fence_, VK_TRUE, kFenceTimeoutNs);
+        // Vulkan treats VK_ERROR_DEVICE_LOST as completed work for object
+        // lifetime purposes.  Keep the pending marker only when the wait did
+        // not establish either successful completion or device loss.
+        if (wait_result == VK_SUCCESS || wait_result == VK_ERROR_DEVICE_LOST) {
+            submission_pending_ = false;
+        }
+        require_vk(wait_result, "vkWaitForFences");
 
         if (collect_timestamps) {
             std::array<std::uint64_t, kTimestampQueryCount> timestamps {};
@@ -1854,9 +1862,51 @@ private:
         return *buffer;
     }
 
+    void abandon_device_resources() noexcept
+    {
+        // Do not run the buffer destructors after an unexpected idle-wait
+        // failure: each one destroys a Vulkan handle that may still be in
+        // use.  This path is limited to terminal driver failures, so defer
+        // reclamation to process teardown instead.
+        (void)samples_buffer_.release();
+        (void)shifted_samples_buffer_.release();
+        (void)tasks_buffer_.release();
+        (void)selected_buffer_.release();
+        (void)best_buffer_.release();
+        (void)best_rice_parameter_buffer_.release();
+        (void)window_buffer_.release();
+        (void)autocor_buffer_.release();
+        (void)lpc_buffer_.release();
+        (void)samples_upload_buffer_.release();
+        (void)tasks_upload_buffer_.release();
+        (void)selected_upload_buffer_.release();
+        (void)window_upload_buffer_.release();
+        (void)best_readback_buffer_.release();
+        (void)best_rice_parameter_readback_buffer_.release();
+        (void)tasks_readback_buffer_.release();
+    }
+
     void cleanup() noexcept
     {
         if (device_ != VK_NULL_HANDLE) {
+            if (submission_pending_) {
+                // This runs only when normal fence completion failed, so it
+                // does not add a synchronization point to the encode path.
+                // On VK_ERROR_DEVICE_LOST Vulkan considers submitted work
+                // complete for lifetime purposes.  For any other failure,
+                // leave the device graph intact for process teardown rather
+                // than destroying handles while the driver may still use
+                // them.
+                const VkResult idle_result = vkDeviceWaitIdle(device_);
+                if (idle_result == VK_SUCCESS || idle_result == VK_ERROR_DEVICE_LOST) {
+                    submission_pending_ = false;
+                } else {
+                    abandon_device_resources();
+                    device_ = VK_NULL_HANDLE;
+                    instance_ = VK_NULL_HANDLE;
+                    return;
+                }
+            }
             samples_buffer_.reset();
             shifted_samples_buffer_.reset();
             tasks_buffer_.reset();
@@ -1939,6 +1989,7 @@ private:
     VkCommandBuffer command_buffer_ = VK_NULL_HANDLE;
     VkFence fence_ = VK_NULL_HANDLE;
     VkQueryPool query_pool_ = VK_NULL_HANDLE;
+    bool submission_pending_ = false;
     std::unique_ptr<DeviceBuffer> samples_buffer_;
     std::unique_ptr<DeviceBuffer> shifted_samples_buffer_;
     std::unique_ptr<DeviceBuffer> tasks_buffer_;

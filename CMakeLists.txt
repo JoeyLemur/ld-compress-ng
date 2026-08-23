@@ -402,7 +402,10 @@ if(BUILD_TESTING)
     )
 
     add_test(NAME opencl_analysis COMMAND test_opencl_analysis)
-    set_tests_properties(opencl_analysis PROPERTIES LABELS opencl)
+    set_tests_properties(opencl_analysis PROPERTIES
+        LABELS opencl
+        RESOURCE_LOCK accelerator
+    )
 
     add_executable(test_opencl_devices
         tests/test_opencl_devices.cpp
@@ -449,7 +452,10 @@ if(BUILD_TESTING)
     endif()
 
     add_test(NAME vulkan_smoke COMMAND ${vulkan_smoke_command})
-    set_tests_properties(vulkan_smoke PROPERTIES LABELS vulkan)
+    set_tests_properties(vulkan_smoke PROPERTIES
+        LABELS vulkan
+        RESOURCE_LOCK accelerator
+    )
 
     add_executable(test_vulkan_analysis
         tests/test_vulkan_analysis.cpp
@@ -482,7 +488,10 @@ if(BUILD_TESTING)
             COMMAND ${vulkan_analysis_command}
         )
         set_tests_properties("vulkan_analysis.${vulkan_analysis_case}"
-            PROPERTIES LABELS vulkan)
+            PROPERTIES
+                LABELS vulkan
+                RESOURCE_LOCK accelerator
+        )
     endforeach()
 
     add_executable(test_metal_devices
@@ -529,7 +538,10 @@ if(BUILD_TESTING)
     endif()
 
     add_test(NAME metal_smoke COMMAND ${metal_smoke_command})
-    set_tests_properties(metal_smoke PROPERTIES LABELS metal)
+    set_tests_properties(metal_smoke PROPERTIES
+        LABELS metal
+        RESOURCE_LOCK accelerator
+    )
 
     add_executable(test_metal_analysis
         tests/test_metal_analysis.cpp
@@ -548,7 +560,10 @@ if(BUILD_TESTING)
     endif()
 
     add_test(NAME metal_analysis COMMAND ${metal_analysis_command})
-    set_tests_properties(metal_analysis PROPERTIES LABELS metal)
+    set_tests_properties(metal_analysis PROPERTIES
+        LABELS metal
+        RESOURCE_LOCK accelerator
+    )
 
     if(LDCOMPRESS_BUILD_DIAGNOSTICS)
         add_executable(compare_opencl_scalar_frames
@@ -602,6 +617,7 @@ if(BUILD_TESTING)
     )
 
     add_test(NAME cli COMMAND test_cli $<TARGET_FILE:ld-compress-ng>)
+    set_tests_properties(cli PROPERTIES RESOURCE_LOCK accelerator)
 
     if(Python3_Interpreter_FOUND)
         add_test(
@@ -717,6 +733,7 @@ if(BUILD_TESTING)
             )
             set_tests_properties(ld_decode_loader_opencl_real_fixture_compat PROPERTIES
                 LABELS "real-fixtures;external-decode-compat;opencl"
+                RESOURCE_LOCK accelerator
                 SKIP_RETURN_CODE 77
             )
 
@@ -742,6 +759,7 @@ if(BUILD_TESTING)
             )
             set_tests_properties(ld_decode_loader_vulkan_real_fixture_compat PROPERTIES
                 LABELS "real-fixtures;external-decode-compat;vulkan"
+                RESOURCE_LOCK accelerator
                 SKIP_RETURN_CODE 77
             )
 
@@ -767,6 +785,7 @@ if(BUILD_TESTING)
             )
             set_tests_properties(ld_decode_loader_metal_real_fixture_compat PROPERTIES
                 LABELS "real-fixtures;external-decode-compat;metal"
+                RESOURCE_LOCK accelerator
                 SKIP_RETURN_CODE 77
             )
         endif()
