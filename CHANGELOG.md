@@ -1,11 +1,21 @@
 # Changelog
 
-## Unreleased
+## 1.4.0 - 2026-12-02
 
-- Metal compression defaults to the faster lossless
-  `order-guess-mean-estimate-rice` analysis profile. Predictive native
-  backends accept `compress --analysis-profile NAME`, including
-  `--analysis-profile exact` for Metal.
+- **Faster Metal compression by default.** Metal now uses the lossless
+  `order-guess-mean-estimate-rice` profile. Compressed file sizes may change.
+  Use `--analysis-profile exact` to restore the previous Metal search.
+- **Analysis profiles are now selectable in `compress`.**
+  `--analysis-profile NAME` works with `native-fixed`, OpenCL, Vulkan, and
+  Metal. The other predictive backends and `bench` still default to `exact`.
+- **Output filesystem checks now fail early.** Without `--overwrite`,
+  `compress`, `decompress`, and `convert` check for atomic no-replace rename
+  or hard-link support before processing. On filesystems that support neither,
+  including some macOS SMB mounts, choose another destination or use
+  `--overwrite` if replacement is acceptable.
+- **Accelerator reliability and build fixes.** Vulkan teardown handles failed
+  fence waits safely, GPU tests avoid competing for the same accelerator, and
+  Metal and Vulkan build warnings were cleaned up.
 
 ## 1.3.1 - 2026-08-21
 
