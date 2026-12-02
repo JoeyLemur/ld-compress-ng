@@ -46,7 +46,7 @@ constexpr double kGeneratedTukeyTaperFraction = 0.5;
 constexpr double kSubdivideTukey3TaperFraction = 0.5 / 3.0;
 constexpr std::size_t kSubdivideTukey3WindowCount = 9;
 constexpr unsigned kOpenClExactLeafMaxRicePartitionOrder = 6;
-constexpr unsigned kOpenClExactLeafRiceParameterCount = 15;
+LDCOMPRESS_OPENCL_ONLY_USED constexpr unsigned kOpenClExactLeafRiceParameterCount = 15;
 using Clock = std::chrono::steady_clock;
 
 struct GeneratedLpcPrefixShape {
@@ -458,10 +458,10 @@ void populate_fixed_coefficients(FlacClSubframeTask& task, unsigned order)
 
 constexpr std::size_t kOpenClAnalysisMaxBlockSize = 8192;
 constexpr std::size_t kOpenClAnalysisBitsPerSample = 16;
-constexpr unsigned kExactMaxRicePartitionOrder = 8;
+LDCOMPRESS_OPENCL_ONLY_USED constexpr unsigned kExactMaxRicePartitionOrder = 8;
 constexpr unsigned kExactMaxRiceParameter = 14;
-constexpr std::size_t kOpenClExactWorkgroupSize = 64;
-constexpr std::size_t kOpenClAutocorWorkgroupSize = 64;
+LDCOMPRESS_OPENCL_ONLY_USED constexpr std::size_t kOpenClExactWorkgroupSize = 64;
+LDCOMPRESS_OPENCL_ONLY_USED constexpr std::size_t kOpenClAutocorWorkgroupSize = 64;
 
 void validate_best_method_plan(const OpenClMonoAnalysisTaskPlan& plan)
 {

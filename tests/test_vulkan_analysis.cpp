@@ -155,7 +155,7 @@ std::optional<std::size_t> first_available_vulkan_analysis_device_index(
     }
 
     for (const auto& device : devices) {
-        if (device.available && device.shader_int64) {
+        if (device.available && device.shader_int64 && device.device_type != "cpu") {
             return device.index;
         }
     }

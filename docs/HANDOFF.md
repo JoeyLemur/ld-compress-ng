@@ -1,7 +1,6 @@
 # Handoff Notes
 
-Last updated: 2026-07-18, after Metal Subdivide-Tukey3 and native-frame
-validation fixes.
+Last updated: 2026-08-21, for 1.3.0 release preparation.
 
 This file is for maintainer/agent continuity. It is intentionally not installed
 by CMake; release-facing installed docs are listed explicitly in
@@ -10,8 +9,13 @@ by CMake; release-facing installed docs are listed explicitly in
 ## Current Repository State
 
 - Active branch: `main`.
-- Project version is `1.2.1` in `CMakeLists.txt`; `ld-compress-ng --version`
-  prints `ld-compress-ng 1.2.1`.
+- Project version is `1.3.0` in `CMakeLists.txt`; `ld-compress-ng --version`
+  prints `ld-compress-ng 1.3.0`.
+- 1.3.0 adds `compress --progress`, compressed-size percentages in its final
+  summary, and a shared default `.ldf` output suffix for every backend.
+  Accelerated outputs remain native FLAC while the CPU default remains Ogg
+  FLAC. It also includes speed-profile optimization passes for Metal, Vulkan,
+  and OpenCL, plus the portable MD5 transform improvement.
 - `compress` and `decompress` write inside a private `mkdtemp` same-directory
   staging directory. `--overwrite` atomically renames its payload to the
   requested destination; no-overwrite mode uses the platform atomic
