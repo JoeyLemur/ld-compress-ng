@@ -58,6 +58,7 @@ struct SignalSafeStagingOutput {
     volatile sig_atomic_t active = 0;
     char directory[PATH_MAX] {};
     char payload[PATH_MAX] {};
+    char publish_probe[PATH_MAX] {};
 };
 
 SignalSafeStagingOutput g_signal_safe_staging_output;
@@ -100,12 +101,15 @@ private:
 
 void register_signal_safe_staging_output(
     const std::filesystem::path& directory,
-    const std::filesystem::path& payload)
+    const std::filesystem::path& payload,
+    const std::filesystem::path& publish_probe)
 {
     const auto directory_text = directory.string();
     const auto payload_text = payload.string();
+    const auto probe_text = publish_probe.string();
     if (directory_text.size() >= sizeof(g_signal_safe_staging_output.directory) ||
-        payload_text.size() >= sizeof(g_signal_safe_staging_output.payload)) {
+        payload_text.size() >= sizeof(g_signal_safe_staging_output.payload) ||
+        probe_text.size() >= sizeof(g_signal_safe_staging_output.publish_probe)) {
         throw std::runtime_error("staging output path is too long for termination cleanup");
     }
 
@@ -115,6 +119,8 @@ void register_signal_safe_staging_output(
         directory_text.c_str(), directory_text.size() + 1U);
     std::memcpy(g_signal_safe_staging_output.payload,
         payload_text.c_str(), payload_text.size() + 1U);
+    std::memcpy(g_signal_safe_staging_output.publish_probe,
+        probe_text.c_str(), probe_text.size() + 1U);
     g_signal_safe_staging_output.active = 1;
 }
 
@@ -140,6 +146,7 @@ extern "C" void cleanup_staging_output_on_termination(int signal_number)
 
     if (g_signal_safe_staging_output.active != 0) {
         (void)::unlink(g_signal_safe_staging_output.payload);
+        (void)::unlink(g_signal_safe_staging_output.publish_probe);
         (void)::rmdir(g_signal_safe_staging_output.directory);
     }
 
@@ -533,55 +540,6 @@ void ensure_distinct_input_output(const std::string& input, const std::string& o
     }
 }
 
-class TemporaryOutput final {
-public:
-    explicit TemporaryOutput(const std::string& output)
-    {
-        const std::filesystem::path output_path(output);
-        const auto parent = output_path.parent_path().empty()
-            ? std::filesystem::current_path()
-            : output_path.parent_path();
-        std::string template_path =
-            (parent / ("." + output_path.filename().string() + ".tmp-XXXXXX")).string();
-        // Keep termination signals pending from the moment the directory can
-        // become visible until its cleanup paths have been registered.
-        BlockTerminationSignals blocked;
-        if (::mkdtemp(template_path.data()) == nullptr) {
-            throw std::runtime_error("could not create private staging directory for: " + output);
-        }
-        directory_ = std::move(template_path);
-        payload_ = directory_ / "payload";
-        try {
-            register_signal_safe_staging_output(directory_, payload_);
-        } catch (...) {
-            std::error_code ec;
-            std::filesystem::remove_all(directory_, ec);
-            throw;
-        }
-    }
-
-    TemporaryOutput(const TemporaryOutput&) = delete;
-    TemporaryOutput& operator=(const TemporaryOutput&) = delete;
-
-    ~TemporaryOutput()
-    {
-        std::error_code ec;
-        std::filesystem::remove_all(directory_, ec);
-        if (!ec) {
-            unregister_signal_safe_staging_output();
-        }
-    }
-
-    const std::filesystem::path& payload() const
-    {
-        return payload_;
-    }
-
-private:
-    std::filesystem::path directory_;
-    std::filesystem::path payload_;
-};
-
 int rename_no_replace(
     const std::filesystem::path& source,
     const std::filesystem::path& destination)
@@ -600,10 +558,118 @@ int rename_no_replace(
 #endif
 }
 
-bool rename_no_replace_is_unavailable(int error)
+bool operation_not_supported(int error)
 {
-    return error == ENOSYS || error == EINVAL || error == ENOTSUP;
+    return error == ENOSYS || error == ENOTSUP || error == EOPNOTSUPP;
 }
+
+int try_publish_no_replace(
+    const std::filesystem::path& source,
+    const std::filesystem::path& destination)
+{
+    if (rename_no_replace(source, destination) == 0) {
+        return 0;
+    }
+
+    const int rename_error = errno;
+    if (!operation_not_supported(rename_error) && rename_error != EINVAL) {
+        return rename_error;
+    }
+
+    // Some kernels and filesystems support hard links but not no-replace rename.
+    return ::link(source.c_str(), destination.c_str()) == 0 ? 0 : errno;
+}
+
+class TemporaryOutput final {
+public:
+    TemporaryOutput(const std::string& output, bool overwrite)
+    {
+        const std::filesystem::path output_path(output);
+        const auto parent = output_path.parent_path().empty()
+            ? std::filesystem::current_path()
+            : output_path.parent_path();
+        std::string template_path =
+            (parent / ("." + output_path.filename().string() + ".tmp-XXXXXX")).string();
+        std::filesystem::path probe;
+        {
+            // Keep signals pending until the new staging paths are registered.
+            BlockTerminationSignals blocked;
+            if (::mkdtemp(template_path.data()) == nullptr) {
+                throw std::runtime_error("could not create private staging directory for: " + output);
+            }
+            try {
+                directory_ = template_path;
+                payload_ = directory_ / "payload";
+                probe = directory_ / "probe";
+                register_signal_safe_staging_output(directory_, payload_, probe);
+            } catch (...) {
+                (void)::rmdir(template_path.c_str());
+                throw;
+            }
+        }
+
+        if (!overwrite) {
+            try {
+                check_no_replace_publication(probe, output);
+            } catch (...) {
+                cleanup();
+                throw;
+            }
+        }
+    }
+
+    TemporaryOutput(const TemporaryOutput&) = delete;
+    TemporaryOutput& operator=(const TemporaryOutput&) = delete;
+
+    ~TemporaryOutput()
+    {
+        cleanup();
+    }
+
+    const std::filesystem::path& payload() const
+    {
+        return payload_;
+    }
+
+private:
+    void check_no_replace_publication(
+        const std::filesystem::path& probe,
+        const std::string& output) const
+    {
+        // Probe inside the private directory on the destination filesystem.
+        // This leaves the final path untouched until the finished data is ready.
+        std::ofstream probe_source(payload_, std::ios::binary);
+        probe_source.close();
+        if (!probe_source) {
+            throw std::runtime_error("could not create publication probe for: " + output);
+        }
+
+        const int error = try_publish_no_replace(payload_, probe);
+        if (operation_not_supported(error)) {
+            throw std::runtime_error("output filesystem does not support atomic no-overwrite publication for: " +
+                output + " (use --overwrite or choose another output filesystem)");
+        }
+        if (error != 0) {
+            throw std::runtime_error("could not check no-overwrite publication for: " + output + ": " +
+                std::string(std::strerror(error)));
+        }
+
+        std::filesystem::remove(probe);
+        std::filesystem::remove(payload_);
+    }
+
+    void cleanup() noexcept
+    {
+        std::error_code ec;
+        std::filesystem::remove_all(directory_, ec);
+        if (!ec) {
+            unregister_signal_safe_staging_output();
+        }
+    }
+
+    std::filesystem::path directory_;
+    std::filesystem::path payload_;
+};
 
 void publish_temporary_output(
     const TemporaryOutput& staging_output,
@@ -615,27 +681,10 @@ void publish_temporary_output(
         return;
     }
 
-    if (rename_no_replace(staging_output.payload(), output) == 0) {
+    const int error = try_publish_no_replace(staging_output.payload(), output);
+    if (error == 0) {
         return;
     }
-
-    const int rename_error = errno;
-    if (rename_error == EEXIST) {
-        throw std::runtime_error("output already exists: " + output + " (use --overwrite)");
-    }
-    if (!rename_no_replace_is_unavailable(rename_error)) {
-        throw std::runtime_error("could not publish output: " + output + ": " +
-            std::string(std::strerror(rename_error)));
-    }
-
-    // Older Linux kernels and other POSIX targets may not provide an atomic
-    // no-replace rename. Preserve the original hard-link publication path for
-    // filesystems where it is available.
-    if (::link(staging_output.payload().c_str(), output.c_str()) == 0) {
-        return;
-    }
-
-    const int error = errno;
     if (error == EEXIST) {
         throw std::runtime_error("output already exists: " + output + " (use --overwrite)");
     }
@@ -1867,6 +1916,9 @@ int run_compress(const Options& options)
         throw std::runtime_error("could not open input: " + options.input);
     }
 
+    // Backend writers open their path destructively, so give them a private
+    // staging directory beside the destination and publish only on success.
+    const TemporaryOutput staging_output(options.output, options.overwrite);
     CompressionProgressReporter progress_reporter(
         options.show_progress, regular_input_size_or_unknown(options.input));
     ldcompress::CompressionProgressCallback progress_callback;
@@ -1901,9 +1953,6 @@ int run_compress(const Options& options)
         .vulkan_device_index = effective_vulkan_device_index(options),
         .metal_device_index = effective_metal_device_index(options),
     };
-    // Backend writers open their path destructively, so give them a private
-    // same-directory staging directory and publish its payload only on success.
-    const TemporaryOutput staging_output(options.output);
     ldcompress::ConversionStats stats;
     stats = ldcompress::compress_lds(input, staging_output.payload().string(), compress_options);
 
@@ -1928,7 +1977,7 @@ int run_decompress(const Options& options)
     ensure_distinct_input_output(options.input, options.output);
     ensure_output_allowed(options.output, options.overwrite);
 
-    const TemporaryOutput staging_output(options.output);
+    const TemporaryOutput staging_output(options.output, options.overwrite);
     ldcompress::ConversionStats stats;
     DecompressionProgressReporter progress_reporter(options.show_progress);
     ldcompress::DecompressionProgressCallback progress_callback;
@@ -1983,7 +2032,7 @@ int run_convert(const Options& options)
         throw std::runtime_error("could not open input: " + options.input);
     }
 
-    const TemporaryOutput staging_output(options.output);
+    const TemporaryOutput staging_output(options.output, options.overwrite);
     ldcompress::ConversionStats stats;
     {
         std::ofstream output(staging_output.payload(), std::ios::binary);
