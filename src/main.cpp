@@ -195,6 +195,7 @@ struct Options {
     unsigned native_max_lpc_order = kDefaultNativeMaxLpcOrder;
     unsigned native_lpc_precision = kDefaultNativeLpcPrecision;
     unsigned native_max_rice_partition_order = kDefaultNativeMaxRicePartitionOrder;
+    std::optional<ldcompress::NativeAnalysisProfile> native_analysis_profile;
     std::optional<std::size_t> device_index;
     std::optional<std::size_t> opencl_device_index;
     std::optional<std::size_t> vulkan_device_index;
@@ -255,6 +256,9 @@ struct Options {
         << "  --lpc-order N                Predictive native max LPC order, 0..12; default 12.\n"
         << "  --lpc-precision N            Predictive native LPC precision, 1..15; default 12.\n"
         << "  --rice-partition-order N     Predictive native max Rice partition order, 0..8; default 5.\n"
+        << "  --analysis-profile NAME      Predictive native analysis profile (names below).\n"
+        << "                               Default: order-guess-mean-estimate-rice for metal,\n"
+        << "                               exact for other predictive native backends.\n"
         << "  --device INDEX               Backend-local OpenCL/Vulkan/Metal device index.\n"
         << "  --opencl-device INDEX        Explicit OpenCL device index.\n"
         << "  --vulkan-device INDEX        Explicit Vulkan device index.\n"
@@ -858,6 +862,11 @@ Options parse_compress(int argc, char** argv)
             options.native_max_rice_partition_order_explicit = true;
             options.native_max_rice_partition_order = parse_bounded_unsigned(
                 argv[i], "native FLAC max Rice partition order", 0, 8);
+        } else if (arg == "--analysis-profile") {
+            if (++i >= argc) {
+                throw std::runtime_error("--analysis-profile requires a value");
+            }
+            options.native_analysis_profile = parse_native_analysis_profile(argv[i]);
         } else if (arg == "--device") {
             if (++i >= argc) {
                 throw std::runtime_error(std::string(arg) + " requires a value");
@@ -971,6 +980,11 @@ Options parse_compress(int argc, char** argv)
     if (options.backend == ldcompress::CompressionBackend::NativeVerbatimFlac &&
         native_predictive_options_explicit) {
         throw std::runtime_error("--lpc-order, --lpc-precision, and --rice-partition-order are supported only by predictive native FLAC backends");
+    }
+    if (options.native_analysis_profile.has_value() &&
+        (options.backend == ldcompress::CompressionBackend::CpuLibFlac ||
+            options.backend == ldcompress::CompressionBackend::NativeVerbatimFlac)) {
+        throw std::runtime_error("--analysis-profile is supported only by predictive native FLAC backends");
     }
 
     if (is_native_flac_backend(options.backend) &&
@@ -1865,6 +1879,10 @@ int run_compress(const Options& options)
         };
     }
 
+    const auto default_analysis_profile =
+        options.backend == ldcompress::CompressionBackend::MetalNativeFlac
+            ? ldcompress::NativeAnalysisProfile::OrderGuessMeanEstimateRice
+            : ldcompress::NativeAnalysisProfile::Exact;
     ldcompress::NativeCompressionStats native_stats;
     const ldcompress::CompressionOptions compress_options {
         .backend = options.backend,
@@ -1876,6 +1894,7 @@ int run_compress(const Options& options)
         .native_max_lpc_order = options.native_max_lpc_order,
         .native_lpc_precision = options.native_lpc_precision,
         .native_max_rice_partition_order = options.native_max_rice_partition_order,
+        .native_analysis_profile = options.native_analysis_profile.value_or(default_analysis_profile),
         .native_stats = options.show_stats ? &native_stats : nullptr,
         .progress_callback = std::move(progress_callback),
         .opencl_device_index = effective_opencl_device_index(options),

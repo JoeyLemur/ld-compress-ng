@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Metal compression defaults to the faster lossless
+  `order-guess-mean-estimate-rice` analysis profile. Predictive native
+  backends accept `compress --analysis-profile NAME`, including
+  `--analysis-profile exact` for Metal.
+
 ## 1.3.1 - 2026-08-21
 
 - Fixed compiler warnings in optional accelerator paths when a backend is
